@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% from 'components.html' import icon,metric with context %}
+{% block content %}
+<div class="page-heading"><div><h1>{{t('journal')}}</h1><p>{{t('journal_hint')}}</p></div></div>
+<form class="period-filter journal-filters" method="get">
+<label>{{t('date')}}<input type="date" name="date" value="{{day}}" required></label>
+<label>{{t('group')}}<select name="group_id"><option value="">{{t('all_groups')}}</option>{% for group in groups %}<option value="{{group.id}}" {% if group.id==group_id %}selected{% endif %}>{{group.name}}</option>{% endfor %}</select></label>
+<label>{{t('search')}}<input type="search" name="q" value="{{q}}" maxlength="100"></label><button class="button">{{t('apply')}}</button>
+</form>
+{% if day != today %}<p class="alert">{{t('attendance_readonly')}}</p>{% endif %}
+<section class="stats-grid journal-metrics">{% for key,value in counts.items() %}{{metric(key,value,'children','calendar')}}{% endfor %}</section>
+<div id="journal-message" role="status" aria-live="polite"></div>
+<section class="panel journal" id="journal" data-date="{{day}}" data-today="{{today}}">
+<div class="journal-head"><span>{{t('children')}}</span><span>{{t('status')}}</span><span>{{t('check_in')}}</span><span>{{t('check_out')}}</span><span>{{t('duration')}}</span><span>{{t('action')}}</span></div>
+{% for child,row,photo_id in rows %}
+<article class="journal-row" data-child-id="{{child.id}}" data-record='{{row|tojson}}'>
+<a class="journal-child" href="{{url_for('children.detail',child_id=child.id)}}">{% if photo_id %}<img class="photo small-photo" src="{{url_for('main.media',photo_id=photo_id)}}" alt="">{% else %}<span class="photo placeholder">{{child.last_name[:1]}}{{child.first_name[:1]}}</span>{% endif %}<span>{{child.full_name}}{% if child.status=='inactive' %}<small>{{t('inactive')}}</small>{% endif %}</span></a>
+<span data-field="status">{{t(row.status)}}</span><span data-field="check_in">{{row.check_in or '—'}}</span><span data-field="check_out">{{row.check_out or '—'}}</span><span data-field="duration_seconds">—</span>
+<div class="journal-actions"><button class="button small" type="button" data-transition {% if day!=today or row.status=='checked_out' or (row.status=='not_arrived' and not row.active) %}disabled{% endif %}>{{t('checked_out' if row.status=='checked_out' else 'check_out' if row.status=='present' else 'check_in')}}</button><button class="button secondary small" type="button" data-correct {% if day>today %}disabled{% endif %}>{{t('correct_record')}}</button></div>
+</article>{% else %}<p>{{t('no_children')}}</p>{% endfor %}
+</section>
+<dialog id="attendance-correction"><form id="correction-form"><h2>{{t('correct_record')}}</h2><p>{{t('correction_hint')}}</p><label>{{t('check_in')}}<input type="datetime-local" name="check_in" step="1" required></label><label>{{t('check_out')}}<input type="datetime-local" name="check_out" step="1"></label><label>{{t('correction_reason')}}<textarea name="reason" minlength="3" maxlength="500" required></textarea></label><p id="correction-error" role="alert"></p><div class="form-footer"><button class="button secondary" type="button" id="cancel-correction">{{t('cancel')}}</button><button class="button">{{t('save')}}</button></div></form></dialog>
+{% endblock %}
+{% block scripts %}<script defer src="{{url_for('static',filename='journal.js')}}"></script>{% endblock %}

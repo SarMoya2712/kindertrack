@@ -1,5 +1,4 @@
 """PostgreSQL migration compatibility and preservation of historical values."""
-from datetime import date
 from decimal import Decimal
 from pathlib import Path
 import pytest
@@ -18,7 +17,7 @@ def test_audit_migration_preserves_old_events_and_history(app):
         child_id = db.session.scalar(text("""INSERT INTO children(first_name,last_name,registration_date,attendance_price,status,created_at)
             VALUES ('Азиз','Алиев','2026-01-01',30000.29,'active',CURRENT_TIMESTAMP) RETURNING id"""))
         db.session.add(Photo(child_id=child_id,filename='preserved.jpg',embedding=b'original-vector',model='legacy'))
-        db.session.add(Attendance(child_id=child_id,attendance_date=date(2026,10,12),amount=Decimal('25000.15')))
+        db.session.execute(text("INSERT INTO attendance(child_id,attendance_date,amount,created_at) VALUES (:id,'2026-10-12',25000.15,CURRENT_TIMESTAMP)"), {'id':child_id})
         db.session.execute(text("INSERT INTO audit(admin_id,action,child_id,details,created_at) VALUES(1,'tariff_changed',:id,CAST(:details AS jsonb),CURRENT_TIMESTAMP)"),
             {'id':child_id,'details':'{"old":"25000.15","new":"30000.29"}'})
         db.session.commit()
@@ -47,3 +46,25 @@ def test_non_postgres_configuration_is_rejected(tmp_path):
     for uri in (None,'sqlite:///:memory:'):
         with pytest.raises(RuntimeError,match='PostgreSQL'):
             create_app({'DATA_DIR':tmp_path,'SECRET_KEY':'test','SQLALCHEMY_DATABASE_URI':uri})
+
+
+def test_manual_migration_preserves_times_photos_amounts_and_blocks_loss(app):
+    from datetime import datetime, timezone
+    migrations=str(ROOT/'migrations')
+    with app.app_context():
+        downgrade(directory=migrations, revision='c32a91df087e')
+        stamp=datetime(2026,10,13,4,15,tzinfo=timezone.utc)
+        child_id=db.session.scalar(text("INSERT INTO children(first_name,last_name,group_id,registration_date,attendance_price,status,created_at) VALUES ('А','Б',1,'2026-01-01',35000,'active',:stamp) RETURNING id"),{'stamp':stamp})
+        db.session.execute(text("INSERT INTO attendance(child_id,attendance_date,amount,created_at) VALUES (:id,'2026-10-13',12345.67,:stamp)"),dict(id=child_id,stamp=stamp))
+        db.session.execute(text("INSERT INTO photos(child_id,filename,embedding,model) VALUES (:id,'legacy.jpg',decode('0102','hex'),'legacy')"),{'id':child_id})
+        db.session.commit()
+        upgrade(directory=migrations)
+        row=db.session.scalar(select(Attendance))
+        assert row.amount==Decimal('12345.67') and row.created_at==stamp
+        assert row.check_in_at==stamp and row.check_out_at is None and row.version==1
+        assert db.session.scalar(select(Photo.filename))=='legacy.jpg'
+        row.check_out_at=stamp.replace(hour=12);row.version=2;db.session.commit()
+        with pytest.raises(SystemExit):
+            downgrade(directory=migrations,revision='c32a91df087e')
+        db.session.rollback()
+        assert db.session.scalar(select(Attendance.check_out_at))==stamp.replace(hour=12)

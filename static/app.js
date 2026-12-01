@@ -10,7 +10,7 @@ if (upload) {
     const transfer=new DataTransfer();selected.forEach(file=>transfer.items.add(file));upload.files=transfer.files;
     const kept=document.querySelectorAll('.existing-photos input:not(:checked)').length;
     const total=selected.reduce((sum,file)=>sum+file.size,0);
-    upload.setCustomValidity(kept+selected.length>10 || kept+selected.length<1 ? tr('photo_count') :
+    upload.setCustomValidity(kept+selected.length>10 ? tr('photo_count') :
       selected.some(file=>file.size>15*1024*1024) ? tr('image_invalid') : total>100*1024*1024 ? tr('photo_total') : '');
     document.getElementById('photo-count').textContent=tr('files_selected')+': '+selected.length;
     const previews=document.getElementById('photo-previews');previews.replaceChildren();
@@ -26,7 +26,9 @@ if (upload) {
         if(!window.confirm(tr('confirm_remove_preview')))return;
         selected.splice(index,1);render();
         (previews.querySelectorAll('.photo-delete')[Math.min(index,selected.length-1)]||upload).focus();
-      };card.append(img,button);previews.append(card);
+      };
+      const crop=document.createElement('button');crop.type='button';crop.className='button secondary small photo-crop';crop.textContent=tr('crop_photo');crop.onclick=async()=>{try{const result=await window.cropPhoto(file);if(result){selected[index]=result;render();}}catch(error){upload.setCustomValidity(error.message);upload.reportValidity();}};
+      card.append(img,button,crop);previews.append(card);
     });
   };
   upload.addEventListener('change',()=>{selected.push(...upload.files);render();});

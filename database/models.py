@@ -95,12 +95,16 @@ class Attendance(db.Model):
     __table_args__ = (
         UniqueConstraint('child_id', 'attendance_date', name='uq_attendance_child_date'),
         CheckConstraint('amount >= 0', name='nonnegative_amount'),
+        CheckConstraint('check_out_at IS NULL OR (check_in_at IS NOT NULL AND check_out_at >= check_in_at)', name='attendance_time_order'),
     )
     id = db.Column(db.Integer, primary_key=True)
     child_id = db.Column(db.Integer, db.ForeignKey('children.id', ondelete='RESTRICT'), nullable=False, index=True)
     attendance_date = db.Column(db.Date, nullable=False, index=True)
     created_at = db.Column(db.DateTime(timezone=True), nullable=False, default=utcnow, index=True)
     amount = db.Column(db.Numeric(14, 2), nullable=False)
+    check_in_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    check_out_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
 
 
 class Scan(db.Model):

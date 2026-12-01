@@ -3,7 +3,6 @@
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">KINDERTRACK · {{t('attendance_only')}}</div><h1>{{t('statistics')}}</h1><p>{{t('statistics_hint')}}</p></div><a class="button" id="download-excel" href="{{url_for('main.export_statistics',period='custom',start=start,end=end,group_id=group_id)}}">{{t('download_excel')}}</a></div>
 {{filters(period,start,end,periods)}}
-{% if stats.missing_attendance %}<div class="alert" role="status">{{t('legacy_scans_notice')}} {{stats.missing_attendance}}</div>{% endif %}
 <section class="stats-grid statistics-metrics">
 {{metric('unique_children',stats.selected.unique,'in_period','children')}}
 {{metric('attendance_count',stats.selected.count,'in_period','calendar')}}

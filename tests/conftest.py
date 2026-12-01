@@ -2,7 +2,6 @@ import io
 import os
 from pathlib import Path
 from uuid import uuid4
-import numpy as np
 import pytest
 from PIL import Image
 from werkzeug.security import generate_password_hash
@@ -70,15 +69,6 @@ def image_bytes(color='red'):
 def authorized(client):
     login(client)
     return client
-
-
-@pytest.fixture
-def fake_embedding(app,monkeypatch):
-    feature=np.zeros(128,dtype=np.float32);feature[0]=1
-    from services.liveness import LivenessResult
-    monkeypatch.setattr(app.extensions['face'],'analyze',lambda image,scanning=True:(feature, LivenessResult('unavailable')))
-    monkeypatch.setattr(app.extensions['face'],'extract',lambda image,scanning=False:feature)
-    return feature
 
 
 def child_form(price='25000'):

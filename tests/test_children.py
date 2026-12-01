@@ -15,12 +15,12 @@ def edit(client, **changes):
     return client.post('/children/1/edit', data=data, content_type='multipart/form-data')
 
 
-def test_create_edit_status_and_private_photos(authorized, app, fake_embedding):
+def test_create_edit_status_and_private_photos(authorized, app):
     assert add_child(authorized, price='12500.25').status_code == 302
     with app.app_context():
         photo = db.session.scalar(select(Photo))
         filename = photo.filename
-        assert len(photo.embedding) == 512 and photo.model == 'sface-2021dec'
+        assert photo.embedding is None and photo.model is None
         assert db.session.get(Child, 1).attendance_price == Decimal('12500.25')
     path = app.config['DATA_DIR'] / 'photos' / filename
     assert path.exists() and path.stat().st_mode & 0o777 == 0o600
@@ -47,7 +47,7 @@ def test_create_edit_status_and_private_photos(authorized, app, fake_embedding):
     assert authorized.get('/children/999').status_code == 404
 
 
-def test_three_formats_replacement_and_metadata(authorized, app, fake_embedding):
+def test_three_formats_replacement_and_metadata(authorized, app):
     photos = []
     for fmt in ['JPEG', 'PNG', 'WEBP']:
         buffer = io.BytesIO()
@@ -68,7 +68,7 @@ def test_three_formats_replacement_and_metadata(authorized, app, fake_embedding)
     assert len(list((app.config['DATA_DIR'] / 'photos').glob('*.jpg'))) == 1
 
 
-@pytest.mark.parametrize('kind', ['missing', 'too_many', 'fake', 'oversized', 'svg', 'truncated'])
+@pytest.mark.parametrize('kind', ['too_many', 'fake', 'oversized', 'svg', 'truncated'])
 def test_invalid_photos_leave_no_records(authorized, app, kind):
     uploads = {
         'missing': [],
@@ -86,7 +86,7 @@ def test_invalid_photos_leave_no_records(authorized, app, kind):
     assert not list((app.config['DATA_DIR'] / 'photos').glob('*.jpg'))
 
 
-def test_failed_replacement_preserves_child_and_files(authorized, app, monkeypatch, fake_embedding):
+def test_failed_replacement_preserves_child_and_files(authorized, app, monkeypatch):
     assert add_child(authorized).status_code == 302
     with app.app_context(): original = db.session.scalar(select(Photo.filename))
     assert edit(authorized, first_name='Changed', photos=[(io.BytesIO(b'bad'), 'bad.jpg')]).status_code == 200

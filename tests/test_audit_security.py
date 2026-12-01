@@ -12,7 +12,7 @@ from conftest import csrf, add_child, child_form, image_bytes
 from test_reports import contexts
 
 
-def test_audit_actions_values_filters_and_logout(authorized, app, fake_embedding):
+def test_audit_actions_values_filters_and_logout(authorized, app):
     assert add_child(authorized).status_code==302
     data=dict(child_form('30000.25'),csrf_token=csrf(authorized),first_name='Сардор',photos=[(image_bytes(),'new.jpg')])
     assert authorized.post('/children/1/edit',data=data).status_code==302
@@ -57,7 +57,7 @@ def test_audit_actions_values_filters_and_logout(authorized, app, fake_embedding
         row=db.session.scalar(select(Audit).where(Audit.action=='admin_logout'))
         assert row and row.entity_type=='admin'
         assert db.session.scalar(select(func.count(AdminSession.token_hash)))==0
-    for path in ['/','/audit','/statistics','/unknown','/scanner','/children','/children/1','/media/1']:
+    for path in ['/','/audit','/statistics','/journal','/children','/children/1','/media/1']:
         assert authorized.get(path).status_code==302
     replay=app.test_client();replay.set_cookie('session',saved_cookie)
     assert replay.get('/audit').status_code==302
@@ -77,7 +77,7 @@ def test_audit_period_boundaries(authorized, app, monkeypatch):
         assert rendered[-1]['count']==expected
 
 
-def test_private_photos_reject_traversal_and_symlinks(authorized, app, fake_embedding, tmp_path):
+def test_private_photos_reject_traversal_and_symlinks(authorized, app, tmp_path):
     add_child(authorized)
     outside=tmp_path/'secret.txt';outside.write_text('private-secret')
     link=app.config['DATA_DIR']/'photos'/'link.jpg';link.symlink_to(outside)
@@ -96,7 +96,7 @@ def test_private_photos_reject_traversal_and_symlinks(authorized, app, fake_embe
         assert response.status_code==404
 
 
-def test_input_validation_and_escaping(authorized, app, fake_embedding):
+def test_input_validation_and_escaping(authorized, app):
     for changes in [{'first_name':''},{'guardian_0_relation_type':'invalid'},{'guardian_0_phone':'<script>alert(1)</script>'},
                     {'first_name':'name\x00'},{'attendance_price':'NaN'},{'status':'invalid'},
                     {'registration_date':'2099-01-01'}]:
@@ -118,7 +118,7 @@ def test_database_errors_are_safe_and_do_not_log_credentials(authorized, app, mo
     assert response.status_code==503
     assert CATALOGS['ru']['database_unavailable'] in response.text
     assert credential not in response.text and credential not in caplog.text
-    response=authorized.post('/api/scan',headers={'X-CSRF-Token':token})
+    response=authorized.post('/api/attendance/1',headers={'X-CSRF-Token':token})
     assert response.status_code==503 and response.json['status']=='error'
     assert credential not in response.text
 
@@ -139,16 +139,6 @@ def test_actual_unreachable_postgres_connection(tmp_path, caplog):
         with app.app_context(): db.engine.dispose()
 
 
-def test_scanner_errors_audited_without_saving_invalid_frames(authorized, app, monkeypatch):
-    from services.face_recognition import FaceError
-    def fail(*args,**kwargs): raise FaceError('models_missing')
-    monkeypatch.setattr(app.extensions['face'],'analyze',fail)
-    response=authorized.post('/api/scan',data={'csrf_token':csrf(authorized),'photo':(image_bytes(),'frame.jpg')})
-    assert response.status_code==422
-    with app.app_context():
-        row=db.session.scalar(select(Audit).where(Audit.action=='scanner_error'))
-        assert row.details=={'code':'models_missing'} and row.entity_type=='scanner'
-        assert db.session.scalar(select(func.count(UnknownFace.id)))==0
 
 
 def test_localization_keys_and_safe_configuration_files(app):

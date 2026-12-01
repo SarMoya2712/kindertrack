@@ -10,25 +10,23 @@ from database import db
 from database.models import Group, Child, Attendance
 from services.localization import CATALOGS
 from conftest import add_child, csrf, child_form
-from test_attendance import scan
 from test_reports import contexts
 
 
 @pytest.fixture
-def group_data(authorized,app,fake_embedding,monkeypatch):
+def group_data(authorized,app,monkeypatch):
     moment=[datetime(2026,10,14,0,5,tzinfo=ZoneInfo('Asia/Tashkent'))]
-    for module in ('statistics','groups','attendance','scanner'):
+    for module in ('statistics','groups','attendance'):
         monkeypatch.setattr('services.'+module+'.now',lambda:moment[0])
     for name in ('Группа А','Группа Б'):
         assert authorized.post('/groups/new',data={'csrf_token':csrf(authorized),'name':name}).status_code==302
     for group_id,name,price in [(2,'Первый','25000'),(2,'Второй','12000.25'),(3,'Третий','30000.50')]:
         assert add_child(authorized,price=price,overrides={'first_name':name,'group_id':str(group_id)}).status_code==302
-    selected=[1]
-    monkeypatch.setattr(app.extensions['face'],'compare',lambda feature:dict(child_id=selected[0],confidence=.99,status='recognized'))
+    from services.attendance import transition
     for child_id,day_offset in [(1,0),(2,-1),(3,0)]:
-        selected[0]=child_id
         moment[0]=datetime(2026,10,14,0,5,tzinfo=ZoneInfo('Asia/Tashkent'))+timedelta(days=day_offset)
-        assert scan(authorized).json['status']=='success'
+        with app.app_context():
+            transition(child_id, moment[0].date(), 'check_in', {'version':'0'})
     moment[0]=datetime(2026,10,14,0,5,tzinfo=ZoneInfo('Asia/Tashkent'))
     assert authorized.post('/children/3/status',data={'csrf_token':csrf(authorized),'status':'inactive'}).status_code==302
     with app.app_context():

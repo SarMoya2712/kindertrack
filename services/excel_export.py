@@ -92,7 +92,7 @@ def build_workbook(start, end, group=None):
     zone=ZoneInfo(current_app.config['TIMEZONE'])
     # Streaming avoids creating hundreds of thousands of in-memory worksheet cells.
     for index,(attendance,child,group_name) in enumerate(db.session.execute(query.execution_options(yield_per=1000)),1):
-        local_time=attendance.created_at.astimezone(zone).time().replace(tzinfo=None)
+        local_time=(attendance.check_in_at or attendance.created_at).astimezone(zone).time().replace(tzinfo=None)
         append([index,attendance.attendance_date,local_time,child.id,child.full_name,group_name,attendance.amount,attendance.amount])
     finish()
     _, append, finish = table(workbook,'export_children',

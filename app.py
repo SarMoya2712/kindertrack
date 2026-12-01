@@ -13,8 +13,6 @@ from datetime import date, datetime
 from zoneinfo import ZoneInfo
 from services.localization import t, catalog, language, LANGUAGES
 from services.audit import now, error_event
-from services.face_recognition import FaceService
-from services.liveness import UnavailableLiveness
 
 def create_app(test_config=None):
     app=Flask(__name__)
@@ -24,8 +22,8 @@ def create_app(test_config=None):
     if os.getenv('RAILWAY_ENVIRONMENT_ID') and not app.testing:
         mount = os.getenv('RAILWAY_VOLUME_MOUNT_PATH')
         if not mount or not all(Path(path).resolve().is_relative_to(Path(mount).resolve())
-                for path in (data, app.config['MODEL_DIR'])):
-            raise RuntimeError('Railway requires DATA_DIR and MODEL_DIR on an attached persistent volume')
+                for path in (data,)):
+            raise RuntimeError('Railway requires DATA_DIR on an attached persistent volume')
     (data/'photos').mkdir(parents=True,exist_ok=True,mode=0o700)
     (data/'photos').chmod(0o700)
     if not app.config['SECRET_KEY']:
@@ -36,16 +34,10 @@ def create_app(test_config=None):
         except FileExistsError: pass
         app.config['SECRET_KEY']=secret_file.read_text().strip()
     init_database(app)
-    @app.before_request
-    def limit_scan_upload():
-        if request.path in ('/api/scan', '/api/live/frame'):
-            request.max_content_length = 2 * 1024 * 1024
     init_security(app)
     init_commands(app)
-    app.extensions['face']=FaceService(app.config['MODEL_DIR'])
-    app.extensions['liveness']=UnavailableLiveness()
-    from routes import auth,main,children,scanner,groups
-    for module in (auth,main,children,scanner,groups): app.register_blueprint(module.bp)
+    from routes import auth,main,children,journal,groups
+    for module in (auth,main,children,journal,groups): app.register_blueprint(module.bp)
 
     @app.context_processor
     def context():

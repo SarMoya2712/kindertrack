@@ -1,4 +1,4 @@
-"""Private registration photos; deliberately independent of face recognition."""
+"""Secure private optional child photos."""
 import io
 import json
 import logging
@@ -84,7 +84,7 @@ def remove(filename):
 
 
 def validate_batch(uploads):
-    """Bound the entire batch before decoding or generating any embeddings."""
+    """Bound the entire batch before decoding."""
     total = 0
     for upload in uploads:
         upload.stream.seek(0, 2)

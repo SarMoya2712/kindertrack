@@ -5,12 +5,12 @@ from openpyxl import load_workbook
 import pytest
 pytest.importorskip('playwright.sync_api')
 from playwright.sync_api import expect
-from test_camera_browser import camera_page  # noqa: F401 -- pytest fixture
-from test_group_reports_excel import group_data  # noqa: F401 -- pytest fixture
+from browser_support import browser_page  # noqa: F401, F811 -- pytest fixture
+from test_group_reports_excel import group_data  # noqa: F401, F811 -- pytest fixture
 
 
-def test_group_navigation_filters_and_excel_download(camera_page,group_data,tmp_path):
-    page,origin=camera_page
+def test_group_navigation_filters_and_excel_download(browser_page,group_data,tmp_path):  # noqa: F811 -- imported pytest fixtures
+    page,origin=browser_page
     errors=[];page.on('pageerror',lambda error:errors.append(str(error)))
     for width,height in [(390,844),(768,1024),(1440,1000)]:
         page.set_viewport_size({'width':width,'height':height})

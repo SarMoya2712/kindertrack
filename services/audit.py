@@ -5,7 +5,7 @@ from zoneinfo import ZoneInfo
 from database import db
 from database.models import Audit
 
-ACTIONS = ('admin_login', 'admin_logout', 'child_created', 'child_edited',
+ACTIONS = ('attendance_check_in', 'attendance_check_out', 'attendance_corrected', 'admin_login', 'admin_logout', 'child_created', 'child_edited',
            'child_activated', 'child_deactivated', 'tariff_changed',
            'child_photos_updated', 'scanner_error', 'system_error', 'guardians_updated',
            'group_created', 'group_edited', 'group_activated', 'group_deactivated',

@@ -1,18 +1,13 @@
 """Groups/guardians and scan-to-report regression against isolated PostgreSQL."""
-from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
-from zoneinfo import ZoneInfo
 from flask_migrate import downgrade, upgrade
 from sqlalchemy import select, func, text, inspect
 from database import db
-from database.models import Child, Guardian, Attendance, Scan, UnknownFace, Photo
-from services.statistics import statistics
+from database.models import Child, Guardian, Attendance, Photo
 from services.guardians import snapshot
 from services.localization import CATALOGS
 from conftest import add_child, csrf, child_form
-from test_attendance import scan
-from test_reports import contexts
 
 
 def family_form():
@@ -21,7 +16,7 @@ def family_form():
         guardian_1_middle_name='', guardian_1_phone='+998909876543')
 
 
-def test_groups_create_edit_deactivate_filter_and_localization(authorized, app, fake_embedding):
+def test_groups_create_edit_deactivate_filter_and_localization(authorized, app):
     client = authorized
     assert client.post('/groups/new', data={'csrf_token':csrf(client), 'name':'Младшая группа', 'description':'Возраст 3–4 года'}).status_code == 302
     assert client.post('/groups/2/edit', data={'csrf_token':csrf(client), 'name':'Средняя группа', 'description':'Возраст 4–5 лет'}).status_code == 302
@@ -54,7 +49,7 @@ def test_groups_create_edit_deactivate_filter_and_localization(authorized, app, 
         assert app.test_client().get(path).status_code == 302
 
 
-def test_guardians_multiple_update_remove_primary_validation(authorized, app, fake_embedding):
+def test_guardians_multiple_update_remove_primary_validation(authorized, app):
     client = authorized
     assert add_child(client, overrides=family_form()).status_code == 302
     with app.app_context():
@@ -88,65 +83,8 @@ def test_guardians_multiple_update_remove_primary_validation(authorized, app, fa
     assert add_child(client, overrides={'guardian_index':[]}).status_code == 302
 
 
-def test_scan_statistics_exact_flow_and_legacy_cooldown(authorized, app, fake_embedding, monkeypatch):
-    # Local Oct 14, even though PostgreSQL can represent the same instant as UTC Oct 13.
-    moment = datetime(2026,10,14,0,2,tzinfo=ZoneInfo('Asia/Tashkent'))
-    for service in ('attendance','scanner','statistics'):
-        monkeypatch.setattr('services.'+service+'.now',lambda:moment)
-    client = authorized
-    assert add_child(client, price='25000', overrides=family_form()).status_code == 302
-    with app.app_context():
-        # Reproduce production's legacy recognition-only event within the cooldown.
-        db.session.add(Scan(child_id=1, status='recognized', created_at=(moment-timedelta(minutes=1)).astimezone(timezone.utc)))
-        db.session.commit()
-        before = statistics('2026-10-14','2026-10-14')
-        assert before['missing_attendance'] == 1 and before['today']['count'] == 0
-    assert 'без записи посещения' in client.get('/?period=today').text
-    assert scan(client).json['status'] == 'success'
-    with app.app_context():
-        row = db.session.scalar(select(Attendance))
-        assert row.attendance_date.isoformat() == '2026-10-14' and row.amount == Decimal('25000')
-        assert db.session.scalar(select(func.count(Attendance.id))) == 1
-        assert db.session.get(Child,1).group_id == 1 and len(db.session.get(Child,1).guardians) == 2
-    with contexts(app) as rendered:
-        assert client.get('/?period=today').status_code == 200
-    stats = rendered[-1]['stats']
-    assert stats['today']['unique'] - before['today']['unique'] == 1
-    assert stats['today']['amount'] - before['today']['amount'] == Decimal('25000')
-    assert stats['selected']['count'] == 1 and stats['selected']['amount'] == Decimal('25000')
-    assert stats['average'] == Decimal('1.00') and stats['missing_attendance'] == 0
-    response = scan(client)
-    assert response.json['message'] == 'Ребёнок уже отмечен сегодня'
-    with app.app_context(): assert statistics('2026-10-14','2026-10-14') == stats
-    for period in ('today','7days','month','custom&start=2026-10-14&end=2026-10-14'):
-        with contexts(app) as rendered:
-            assert client.get('/?period='+period).status_code == 200
-        selected = rendered[-1]['stats']
-        assert selected['selected']['count'] == 1
-        assert selected['selected']['amount'] == Decimal('25000')
-        assert sum(row['count'] for row in selected['chart']) == 1
-        assert sum(Decimal(row['amount']) for row in selected['chart']) == Decimal('25000')
-    # Unknown image affects only unknown count, never attendance or accrued amounts.
-    monkeypatch.setattr(app.extensions['face'], 'compare', lambda feature:dict(child_id=None, status='not_found', confidence=.1))
-    assert scan(client).json['status'] == 'not_found'
-    with app.app_context():
-        after = statistics('2026-10-14','2026-10-14')
-        assert after['unknown'] == stats['unknown']+1
-        assert after['today'] == stats['today'] and after['selected'] == stats['selected']
-        assert db.session.scalar(select(func.count(UnknownFace.id))) == 1
-        assert db.session.scalar(select(func.count(Attendance.id))) == 1
 
 
-def test_legacy_missing_attendance_is_reported_never_backfilled(authorized, app, fake_embedding):
-    add_child(authorized)
-    with app.app_context():
-        db.session.add(Scan(child_id=1,status='recognized',created_at=datetime(2026,10,13,20,tzinfo=timezone.utc)))
-        db.session.commit()
-        stats = statistics('2026-10-14','2026-10-14')
-        assert stats['missing_attendance'] == 1 and stats['selected']['amount'] == 0
-    result = app.test_cli_runner().invoke(args=['check-attendance'])
-    assert result.exit_code == 0 and 'local date 2026-10-14' in result.output
-    with app.app_context(): assert db.session.scalar(select(func.count(Attendance.id))) == 0
 
 
 def test_migration_preserves_parents_photos_history_and_missing_contacts(app):

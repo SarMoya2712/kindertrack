@@ -63,6 +63,7 @@ def current_admin():
         return None
     g.current_admin = admin
     return admin
+    
 
 
 def authenticate(email, password, remote_address):

@@ -78,13 +78,13 @@ def test_unicode_missing_oversized_and_wrong_csrf_return_400(client, app):
 
 def test_existing_routes_remain_protected_without_executing_features(client):
     for path in ['/', '/statistics', '/children', '/children/new', '/children/1', '/children/1/edit',
-                 '/scanner', '/unknown', '/audit', '/media/1', '/unknown/media/1']:
+                 '/journal', '/audit', '/media/1']:
         response = client.get(path)
         assert response.status_code == 302 and response.location.endswith('/login'), path
     token = csrf(client)
-    for path in ['/logout','/children/new','/children/1/edit','/children/1/status','/unknown/1/review']:
-        assert client.post(path,data={'csrf_token':token}).status_code == 302
-    assert client.post('/api/scan',headers={'X-CSRF-Token':token}).status_code == 401
+    for path in ['/logout','/children/new','/children/1/edit','/children/1/status','/api/attendance/1']:
+        assert client.post(path,data={'csrf_token':token}).status_code == (401 if path.startswith('/api/') else 302)
+    assert client.post('/api/attendance/1',headers={'X-CSRF-Token':token}).status_code == 401
 
 
 def test_parallel_failed_logins_are_rate_limited(app):

@@ -1,4 +1,4 @@
-"""Central catalogs shared by Jinja, validation and scanner JavaScript."""
+"""Central catalogs shared by Jinja, validation and application JavaScript."""
 import json
 from pathlib import Path
 from flask import session

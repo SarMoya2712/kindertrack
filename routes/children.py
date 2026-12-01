@@ -2,7 +2,7 @@ from datetime import date
 from decimal import Decimal, InvalidOperation
 from uuid import uuid4
 import unicodedata
-from flask import Blueprint, request, render_template, redirect, url_for, current_app, flash, abort
+from flask import Blueprint, request, render_template, redirect, url_for, flash, abort
 from sqlalchemy import select, func, or_
 from database import db
 from database.models import Child, Photo, Attendance, Group, Guardian
@@ -11,7 +11,6 @@ from routes.main import filters
 from services.audit import record, now
 from services import photo_storage
 from services.photo_storage import PhotoError
-from services.face_recognition import FaceError
 from services.localization import t
 from services.statistics import PERIODS
 from services.guardians import form_rows, validate, snapshot, RELATIONS
@@ -89,9 +88,9 @@ def edit(child_id=None):
             values['attendance_price'] = price.quantize(Decimal('0.01'))
             uploads = [f for f in request.files.getlist('photos') if f.filename]
             remove_ids = {int(value) for value in request.form.getlist('remove_photos')}
-            if (not editing and (not uploads or remove_ids)) or len(uploads)>10: raise PhotoError('photo_count')
+            if (not editing and remove_ids) or len(uploads)>10: raise PhotoError('photo_count')
             photo_storage.validate_batch(uploads)
-            prepared = [(uuid4().hex + '.jpg', *current_app.extensions['face'].reference(upload)) for upload in uploads]
+            prepared = [(uuid4().hex + '.jpg', photo_storage.prepare(upload)) for upload in uploads]
             # Serialize against group deactivation. Keep an existing assignment
             # to an inactive group, but never assign new children to it.
             group = db.session.scalar(select(Group).where(Group.id == values['group_id']).with_for_update())
@@ -102,7 +101,7 @@ def edit(child_id=None):
                 child = child_or_404(child_id, lock=True)
                 existing = list(db.session.scalars(select(Photo).where(Photo.child_id == child_id)))
                 if not remove_ids.issubset({photo.id for photo in existing}): raise PhotoError('image_invalid')
-                if not 1 <= len(existing) - len(remove_ids) + len(prepared) <= 10:
+                if not 0 <= len(existing) - len(remove_ids) + len(prepared) <= 10:
                     raise PhotoError('photo_count')
                 if not group.is_active and child.group_id != group.id: raise ValueError('invalid_form')
                 old_guardians = snapshot(child.guardians)
@@ -140,10 +139,10 @@ def edit(child_id=None):
                 if editing:
                     record('child_photos_updated', child_id,
                         old_value={'photo_count':len(existing)}, new_value={'photo_count':len(existing)-len(removed)+len(prepared)})
-                for filename, image, embedding, model in prepared:
+                for filename, image in prepared:
                     paths.append(filename)
                     photo_storage.save(filename, image)
-                    db.session.add(Photo(child_id=child_id, filename=filename, embedding=embedding, model=model))
+                    db.session.add(Photo(child_id=child_id, filename=filename))
             db.session.commit()
             paths.clear()
             for filename in old_photos:
@@ -153,7 +152,7 @@ def edit(child_id=None):
         except (ValueError, InvalidOperation) as error:
             db.session.rollback()
             for filename in paths: photo_storage.remove(filename)
-            flash(t(str(error) if isinstance(error, (PhotoError, FaceError)) or str(error)=='one_primary' else 'invalid_form'), 'error')
+            flash(t(str(error) if isinstance(error, PhotoError) or str(error)=='one_primary' else 'invalid_form'), 'error')
             if not editing: child = None
         except Exception:
             db.session.rollback()

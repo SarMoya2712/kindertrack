@@ -31,12 +31,13 @@
   {% if photos %}<p class="muted">{{t('current_photos')}}</p><div class="photo-previews existing-photos">{% for photo in photos %}<div class="reference-photo"><img src="{{url_for('main.media',photo_id=photo.id)}}" alt="{{child.full_name}}"><input type="checkbox" name="remove_photos" value="{{photo.id}}" hidden><button type="button" class="photo-delete" aria-label="{{t('remove_photo')}} {{loop.index}}" title="{{t('remove_photo')}}"><span aria-hidden="true">×</span></button></div>{% endfor %}</div>{% endif %}
   <div class="upload-zone">{{icon('camera',32)}}<strong>{{t('photos')}}</strong><span id="photo-help">{{t('photo_help')}}</span>
     <label class="button secondary photo-choose" for="photo-upload">{{t('choose_photos')}}</label>
-    <input class="visually-hidden" id="photo-upload" type="file" name="photos" aria-label="{{t('choose_photos')}}" aria-describedby="photo-help" accept="image/jpeg,image/png,image/webp" multiple {% if not photos %}required{% endif %}>
+    <input class="visually-hidden" id="photo-upload" type="file" name="photos" aria-label="{{t('choose_photos')}}" aria-describedby="photo-help" accept="image/jpeg,image/png,image/webp" multiple>
     <span id="photo-count" role="status"></span>
   </div>
   {% if child %}<p class="muted">{{t('replace_photos')}}</p>{% endif %}
   <div id="photo-previews" class="photo-previews" aria-label="{{t('upload_preview')}}"></div>
-  <p class="muted">{{t('registration_retry_help')}}</p>
+
   <div class="form-footer"><a class="button secondary" href="/children">{{t('cancel')}}</a><button class="button" type="submit">{{icon('check',18)}}{{t('save')}}</button></div>
 </form>
 {% endblock %}
+{% block scripts %}<script defer src="{{url_for('static',filename='photo_crop.js')}}"></script>{% endblock %}

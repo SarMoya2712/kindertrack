@@ -1,11 +1,12 @@
-from flask import Blueprint, render_template, request, send_file, redirect, url_for, flash, abort
+from flask import Blueprint, render_template, request, send_file, flash, abort
 from sqlalchemy import select, func
 from database import db
-from database.models import Child, Photo, UnknownFace, Audit, Group
+from database.models import Child, Photo, Audit, Group
 from routes.auth import login_required
-from services.statistics import date_range, statistics, recent_activity, period_bounds, PERIODS, UNKNOWN_PERIODS
+from services.statistics import date_range, statistics, period_bounds, PERIODS, AUDIT_PERIODS
 from services.localization import t
-from services.audit import ACTIONS
+from services.audit import ACTIONS, now
+from services.attendance import daily_counts
 from services.photo_storage import photo_path, PhotoError
 
 bp = Blueprint('main', __name__)
@@ -28,7 +29,8 @@ def dashboard():
     return render_template('statistics.html' if is_statistics else 'dashboard.html',
         title='statistics' if is_statistics else 'dashboard', stats=statistics(start, end, group.id if group else None),
         **(dict(stat_groups=db.session.scalars(select(Group).order_by(Group.name, Group.id)).all(),
-                group_id=group.id if group else None) if is_statistics else recent_activity(start, end)),
+                group_id=group.id if group else None) if is_statistics else dict()),
+        daily_counts=daily_counts(now().date()),
         period=period, start=start, end=end, periods=PERIODS)
 
 
@@ -49,45 +51,10 @@ def media(photo_id):
     return private_photo(row.filename)
 
 
-@bp.get('/unknown/media/<int:face_id>')
-@login_required
-def unknown_media(face_id):
-    row = db.get_or_404(UnknownFace, face_id)
-    return private_photo(row.filename)
-
-
-@bp.get('/unknown')
-@login_required
-def unknown():
-    period, start, end = filters(UNKNOWN_PERIODS, 'today')
-    lower, upper = period_bounds(start, end)
-    conditions = (UnknownFace.created_at >= lower, UnknownFace.created_at < upper)
-    page = min(1000000, max(1, request.args.get('page', 1, type=int)))
-    count = db.session.scalar(select(func.count(UnknownFace.id)).where(*conditions))
-    rows = db.session.scalars(select(UnknownFace).where(*conditions)
-        .order_by(UnknownFace.created_at.desc(), UnknownFace.id.desc()).limit(24).offset((page-1)*24)).all()
-    return render_template('unknown.html', title='unknown', rows=rows, page=page, count=count,
-        period=period, start=start, end=end, periods=UNKNOWN_PERIODS)
-
-
-@bp.post('/unknown/<int:face_id>/review')
-@login_required
-def review(face_id):
-    row = db.get_or_404(UnknownFace, face_id)
-    row.reviewed = True
-    db.session.commit()
-    try:
-        period, start, end = date_range(request.form, UNKNOWN_PERIODS, 'today')
-    except ValueError:
-        period, start, end = date_range({}, UNKNOWN_PERIODS, 'today')
-    return redirect(url_for('main.unknown', period=period, start=start, end=end,
-                            page=max(1, request.form.get('page', 1, type=int))))
-
-
 @bp.get('/audit')
 @login_required
 def audit():
-    period, start, end = filters(UNKNOWN_PERIODS)
+    period, start, end = filters(AUDIT_PERIODS)
     lower, upper = period_bounds(start, end)
     action = request.args.get('action', 'all')
     if action not in ACTIONS: action = 'all'
@@ -99,7 +66,7 @@ def audit():
         .where(*conditions).order_by(Audit.created_at.desc(), Audit.id.desc())
         .limit(50).offset((page-1)*50)).all()
     return render_template('audit.html', title='audit', rows=results, page=page, count=count,
-        period=period, start=start, end=end, periods=UNKNOWN_PERIODS, audit_actions=ACTIONS, action=action)
+        period=period, start=start, end=end, periods=AUDIT_PERIODS, audit_actions=ACTIONS, action=action)
 
 
 
@@ -115,7 +82,7 @@ def selected_group():
 def export_statistics():
     from services.excel_export import build_workbook
     # Auth has already performed a read. Begin a fresh read-only snapshot so all
-    # sheets agree even if a camera records attendance during the export.
+    # sheets agree even if an administrator records attendance during the export.
     db.session.rollback()
     db.session.connection(execution_options={'isolation_level':'REPEATABLE READ'})
     db.session.execute(db.text('SET TRANSACTION READ ONLY'))
@@ -126,35 +93,3 @@ def export_statistics():
     db.session.rollback()
     return send_file(output, mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         as_attachment=True, download_name=f'statistics{suffix}_{start}_{end}.xlsx')
-
-
-@bp.post('/unknown/<int:face_id>/delete')
-@bp.post('/unknown/delete', defaults={'face_id':None})
-@bp.post('/unknown/cleanup', defaults={'face_id':None}, endpoint='cleanup_unknown')
-@login_required
-def delete_unknown(face_id):
-    from services.unknown_faces import delete_snapshots, cleanup_conditions
-    from sqlalchemy.exc import SQLAlchemyError
-    try:
-        if request.form.get('confirmed') != 'yes':
-            raise ValueError('confirmation required')
-        details = None
-        if request.endpoint == 'main.cleanup_unknown':
-            conditions, details = cleanup_conditions(request.form)
-            action = 'unknown_cleanup'
-        else:
-            raw = [str(face_id)] if face_id is not None else request.form.getlist('face_ids')
-            if not raw or len(raw)>1000 or any(not item.isascii() or not item.isdigit() or len(item)>10 or int(item)>2147483647 for item in raw):
-                raise ValueError('invalid selection')
-            conditions = [UnknownFace.id.in_({int(item) for item in raw})]
-            action = 'unknown_deleted' if face_id is not None else 'unknown_bulk_deleted'
-        delete_snapshots(conditions, action, details)
-        flash(t('snapshot_deleted'), 'success')
-    except (ValueError, OSError, SQLAlchemyError):
-        db.session.rollback()
-        flash(t('snapshot_delete_failed'), 'error')
-    try:
-        period, start, end = date_range(request.form, UNKNOWN_PERIODS, 'today')
-    except ValueError:
-        period, start, end = date_range({}, UNKNOWN_PERIODS, 'today')
-    return redirect(url_for('main.unknown', period=period, start=start, end=end))

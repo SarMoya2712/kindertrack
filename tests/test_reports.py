@@ -47,23 +47,6 @@ def contexts(app):
     finally: template_rendered.disconnect(receive,app)
 
 
-def test_dashboard_cards_and_recent_sections(authorized, app, report_data):
-    with contexts(app) as rendered:
-        response=authorized.get('/?period=7days')
-    assert response.status_code==200
-    data=rendered[-1];stats=data['stats']
-    assert stats['today']['count']==2
-    assert stats['today']['amount']==Decimal('30.30')
-    assert stats['total']==3  # Includes inactive registered children.
-    assert stats['selected']['count']==4
-    assert stats['selected']['amount']==Decimal('45.40')
-    assert stats['unknown']==2  # Local midnight boundaries, not UTC date().
-    for metric in ['attended_today','total_children','attendance_count','accrued_today','accrued_period','unknown_today']:
-        assert f'data-metric="{metric}"' in response.text
-    assert [row[0].id for row in data['recognized']]==[2,1]
-    assert len(data['scans'])==4
-    assert [row.id for row in data['unknown_preview']]==[3,2,1]
-    assert '999 999.99' not in response.text
 
 
 @pytest.mark.parametrize('period,start,end',[
@@ -90,26 +73,8 @@ def test_every_statistics_filter(authorized, app, report_data, period,start,end)
         assert stats['chart'][0]['day']==start and stats['chart'][-1]['day']==end
 
 
-@pytest.mark.parametrize('period,expected', [('today',[3,2]),('7days',[3,2,1,5]),('30days',[3,2,1,5,6]),('custom',[1,5,6])])
-def test_unknown_filters_confidence_reason_and_protection(authorized, app, report_data, period,expected):
-    with contexts(app) as rendered:
-        response=authorized.get('/unknown',query_string={'period':period,'start':'2026-09-30','end':'2026-10-12'})
-    assert response.status_code==200
-    assert [row.id for row in rendered[-1]['rows']]==expected
-    assert rendered[-1]['count']==len(expected)
-    if period=='today':
-        assert '25.0%' in response.text and CATALOGS['ru']['reason_low_confidence'] in response.text
-    assert authorized.get('/unknown/media/2').status_code==200
-    assert app.test_client().get('/unknown/media/2').status_code==302
-    assert authorized.get('/unknown/media/2').headers['Cache-Control']=='no-store, private'
 
 
-def test_unknown_review_preserves_filter(authorized, app, report_data):
-    response=authorized.post('/unknown/1/review',data={'csrf_token':csrf(authorized),'period':'custom',
-        'start':'2026-10-12','end':'2026-10-12','page':1},follow_redirects=True)
-    assert response.status_code==200 and 'data-unknown-id="1"' in response.text
-    assert CATALOGS['ru']['reviewed'] in response.text
-    with app.app_context(): assert db.session.get(UnknownFace,1).reviewed
 
 
 @pytest.mark.parametrize('query', [
@@ -117,7 +82,7 @@ def test_unknown_review_preserves_filter(authorized, app, report_data):
  'period=custom&start=2020-01-01&end=2026-10-13', 'period=custom',
  'period=custom&start=9999-12-31&end=9999-12-31'])
 def test_invalid_ranges_show_error_and_safe_default(authorized, app, query):
-    for path in ['/','/statistics','/unknown']:
+    for path in ['/','/statistics']:
         response=authorized.get(path+'?'+query)
         assert response.status_code==200 and CATALOGS['ru']['date_invalid'] in response.text
 
@@ -125,7 +90,7 @@ def test_invalid_ranges_show_error_and_safe_default(authorized, app, query):
 def test_empty_period_zeros_and_three_languages(authorized, app, report_data):
     for language in CATALOGS:
         authorized.post('/language/'+language,data={'csrf_token':csrf(authorized)})
-        for path in ['/','/statistics','/unknown']:
+        for path in ['/','/statistics']:
             with contexts(app) as rendered:
                 response=authorized.get(path+'?period=custom&start=2025-12-01&end=2025-12-03')
             assert response.status_code==200
@@ -134,19 +99,7 @@ def test_empty_period_zeros_and_three_languages(authorized, app, report_data):
                 assert stats['selected']['count']==0 and stats['selected']['amount']==0
                 assert stats['selected']['unique']==0 and stats['average']==0
                 assert all(row['count']==0 and Decimal(row['amount'])==0 for row in stats['chart'])
-                assert CATALOGS[language]['no_period_attendance'] in response.text
+                assert CATALOGS[language]['journal' if path=='/' else 'no_period_attendance'] in response.text
             else: assert CATALOGS[language]['no_unknown_period'] in response.text
             assert '/language/en' not in response.text
     assert all(set(catalog)==set(CATALOGS['ru']) for catalog in CATALOGS.values())
-
-
-def test_unknown_pagination_preserves_range(authorized, app, report_data):
-    with app.app_context():
-        for i in range(30):
-            db.session.add(UnknownFace(filename=f'extra-{i}.jpg', created_at=datetime(2026,10,13,15,tzinfo=ZONE)))
-        db.session.commit()
-    with contexts(app) as rendered:
-        response=authorized.get('/unknown?period=custom&start=2026-10-13&end=2026-10-13&page=2')
-    assert response.status_code==200
-    assert rendered[-1]['count']==32 and len(rendered[-1]['rows'])==8
-    assert 'start=2026-10-13' in response.text and 'page=1' in response.text
