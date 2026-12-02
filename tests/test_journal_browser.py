@@ -13,20 +13,20 @@ def test_manual_journal_mobile_and_translations(browser_page,authorized,app,cloc
     page.goto(origin+'/journal?date=2026-10-14')
     row=page.locator('.journal-row').first
     loads=[];page.on('load',lambda:loads.append(True))
-    row.locator('[data-transition]').click()
+    row.locator('[data-mark=present]').click()
     playwright.expect(row.locator('[data-field=status]')).to_have_text('Присутствует')
-    playwright.expect(page.locator('[data-metric=currently_present] strong')).to_have_text('1')
-    row.locator('[data-transition]').click()
-    playwright.expect(row.locator('[data-field=status]')).to_have_text('Ушёл')
-    playwright.expect(row.locator('[data-transition]')).to_be_disabled()
+    playwright.expect(page.locator('[data-metric=attended_today] strong')).to_have_text('1')
+    playwright.expect(row.locator('[data-mark=present]')).to_be_disabled()
+    playwright.expect(row.locator('[data-mark=absent]')).to_be_disabled()
     assert loads==[]
     row.locator('[data-correct]').click()
-    page.locator('[name=check_in]').fill('2026-10-14T08:00')
-    page.locator('[name=check_out]').fill('2026-10-14T08:45')
+    page.locator('#correction-form [name=status]').select_option('absent')
     page.locator('[name=reason]').fill('Проверка исправления')
     page.locator('#correction-form .button:not([type=button])').click()
     playwright.expect(page.locator('#attendance-correction')).not_to_be_visible()
-    playwright.expect(row.locator('[data-field=duration_seconds]')).to_have_text('0:45')
+    playwright.expect(row.locator('[data-field=status]')).to_have_text(CATALOGS['ru']['absent'])
+    playwright.expect(row.locator('[data-field=check_in]')).to_have_text('—')
+    playwright.expect(page.locator('[data-metric=attended_today] strong')).to_have_text('0')
     for width,height in [(360,800),(390,844),(768,1024),(1440,1000)]:
         page.set_viewport_size({'width':width,'height':height})
         for path in ['/journal?date=2026-10-14','/','/statistics','/children/1','/children/1/edit']:
@@ -37,9 +37,9 @@ def test_manual_journal_mobile_and_translations(browser_page,authorized,app,cloc
         page.get_by_role('button',name=label,exact=True).click()
         page.goto(origin+'/journal?date=2026-10-14')
         playwright.expect(page.locator('h1')).to_have_text(CATALOGS[code]['journal'])
-        playwright.expect(page.locator('[data-field=status]')).to_have_text(CATALOGS[code]['checked_out'])
+        playwright.expect(page.locator('[data-field=status]')).to_have_text(CATALOGS[code]['absent'])
     page.goto(origin+'/journal?date=2026-10-13')
-    playwright.expect(page.locator('[data-transition]')).to_be_disabled()
+    playwright.expect(page.locator('[data-mark=present]')).to_be_disabled()
     assert not errors
 
 

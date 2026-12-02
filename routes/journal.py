@@ -7,6 +7,7 @@ from routes.auth import login_required
 from services.audit import now
 from services.attendance import AttendanceError, transition, serialize, daily_counts
 from services.localization import t
+from services.demographics import gender_counts
 
 bp = Blueprint('journal', __name__)
 
@@ -39,9 +40,7 @@ def journal_data(source=None):
 
 def roster_counts(rows):
     present = sum(row['status'] == 'present' for _, row, _ in rows)
-    departed = sum(row['status'] == 'checked_out' for _, row, _ in rows)
-    return dict(total_children=len(rows), attended_today=present+departed,
-        currently_present=present, not_arrived=len(rows)-present-departed, checked_out=departed)
+    return dict(total_children=len(rows), attended_today=present, absent=len(rows)-present)
 
 
 @bp.get('/journal')
@@ -79,4 +78,4 @@ def update(child_id):
 @bp.get('/api/attendance/summary')
 @login_required
 def summary():
-    return daily_counts(now().date())
+    return dict(**daily_counts(now().date()), gender_counts=gender_counts())

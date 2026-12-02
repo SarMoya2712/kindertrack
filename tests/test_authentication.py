@@ -118,7 +118,7 @@ def test_cookie_flags_security_headers_and_localization(client, app):
     assert response.headers['Strict-Transport-Security'] == 'max-age=31536000'
     assert Config.SESSION_REFRESH_EACH_REQUEST is False
     app.config['SESSION_COOKIE_SECURE'] = False
-    for code, label in [('ru','Вход в систему'),('uz_lat','Tizimga kirish'),('uz_cyr','Тизимга кириш')]:
+    for code, label in [('ru','Вход в систему'),('uz_lat','Tizimga kiriş'),('uz_cyr','Тизимга кириш')]:
         client.post('/language/'+code, data={'csrf_token':csrf(client),'next':'/login'})
         assert label in client.get('/login').text
     login(client)

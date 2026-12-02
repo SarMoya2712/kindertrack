@@ -11,6 +11,10 @@
       <input name="{{name}}" {% if name!='middle_name' %}required{% endif %} maxlength="80" value="{{request.form.get(name,(child[name] or '') if child else '')}}" autocomplete="off">
     </label>{% endfor %}
   </div>
+  <label class="group-select">{{t('gender')}}<select name="gender" {% if not child or child.gender %}required{% endif %}>
+    <option value="">{{t('gender_unspecified') if child and not child.gender else t('choose_gender')}}</option>
+    {% for value in ['male','female'] %}<option value="{{value}}" {% if request.form.get('gender',child.gender if child else '')==value %}selected{% endif %}>{{t('gender_' ~ value)}}</option>{% endfor %}
+  </select></label>
   <label class="group-select">{{t('group')}}<select name="group_id" required>
     <option value="">{{t('choose_group')}}</option>{% for group in groups %}<option value="{{group.id}}" {% if request.form.get('group_id',child.group_id|string if child else '')==group.id|string %}selected{% endif %}>{{group.name}}{% if not group.is_active %} ({{t('inactive')}}){% endif %}</option>{% endfor %}
   </select></label>

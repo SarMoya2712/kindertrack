@@ -26,7 +26,7 @@ def group_data(authorized,app,monkeypatch):
     for child_id,day_offset in [(1,0),(2,-1),(3,0)]:
         moment[0]=datetime(2026,10,14,0,5,tzinfo=ZoneInfo('Asia/Tashkent'))+timedelta(days=day_offset)
         with app.app_context():
-            transition(child_id, moment[0].date(), 'check_in', {'version':'0'})
+            transition(child_id, moment[0].date(), 'present', {'version':'0'})
     moment[0]=datetime(2026,10,14,0,5,tzinfo=ZoneInfo('Asia/Tashkent'))
     assert authorized.post('/children/3/status',data={'csrf_token':csrf(authorized),'status':'inactive'}).status_code==302
     with app.app_context():

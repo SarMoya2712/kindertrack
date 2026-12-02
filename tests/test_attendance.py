@@ -30,85 +30,89 @@ def post(client,clock,action,version=0,child_id=1,**values):
         date=clock[0].date().isoformat(), action=action,version=version,**values))
 
 
-def test_transitions_counts_duration_and_audit(authorized,app,clock):
-    assert add_child(authorized,photos=[]).status_code==302
-    assert post(authorized,clock,'check_out').status_code==409
-    response=post(authorized,clock,'check_in')
-    assert response.status_code==200
-    assert response.json['row']['check_in']=='09:00:00'
-    assert response.json['counts']==dict(total_children=1,attended_today=1,currently_present=1,not_arrived=0,checked_out=0)
-    assert post(authorized,clock,'check_in').status_code==409
-    clock[0]+=timedelta(hours=8,minutes=25)
-    response=post(authorized,clock,'check_out',1)
-    assert response.status_code==200
-    assert response.json['row']['duration_seconds']==30300
-    assert response.json['counts']==dict(total_children=1,attended_today=1,currently_present=0,not_arrived=0,checked_out=1)
-    assert post(authorized,clock,'check_out',2).status_code==409
-    assert post(authorized,clock,'check_in',2).status_code==409
-    with app.app_context():
-        row=db.session.scalar(select(Attendance))
-        assert row.check_in_at.astimezone(timezone.utc).hour==4
-        assert row.amount==Decimal('25000')
-        assert db.session.scalar(select(func.count(Attendance.id)))==1
-        events=db.session.scalars(select(Audit).where(Audit.entity_type=='attendance').order_by(Audit.id)).all()
-        assert [a.action for a in events]==['attendance_check_in','attendance_check_out']
-        assert events[1].old_value['check_out_at'] is None
-        assert events[1].new_value['check_out_at'] is not None
-    summary=authorized.get('/api/attendance/summary').json
-    assert summary['attended_today']==1 and summary['checked_out']==1
-    assert authorized.get('/statistics?period=today').status_code==200
-
-
-def test_corrections_past_readonly_version_and_validation(authorized,app,clock):
+def test_status_corrections_billing_and_audit(authorized,app,clock):
+    from services.statistics import statistics
+    from services.groups import children_report, group_statistics
+    from services.excel_export import build_workbook
+    from openpyxl import load_workbook
     add_child(authorized,photos=[])
-    post(authorized,clock,'check_in')
+    assert authorized.get('/api/attendance?date=2026-10-14').json['rows'][0]['status']=='unmarked'
+    response=post(authorized,clock,'absent')
+    assert response.json['row']['status']=='absent' and response.json['row']['check_in'] is None
+    assert response.json['counts']==dict(total_children=1,attended_today=0,absent=1)
+    assert post(authorized,clock,'present',1).status_code==409
+    assert post(authorized,clock,'correct',1,status='present',reason='').status_code==422
+    assert post(authorized,clock,'correct',1,status='bad',reason='Причина').status_code==422
+    for version,status,count in [(1,'present',1),(2,'absent',0),(3,'present',1)]:
+        clock[0]+=timedelta(minutes=5)
+        response=post(authorized,clock,'correct',version,status=status,reason='Исправление отметки')
+        assert response.status_code==200
+        assert response.json['counts']['attended_today']==count
+        assert (response.json['row']['check_in'] is not None)==bool(count)
+        with app.app_context():
+            stats=statistics('2026-10-14','2026-10-14')
+            assert stats['selected']['count']==count
+            assert stats['selected']['amount']==Decimal('25000')*count
+            assert children_report('2026-10-14','2026-10-14')[0][2]==count
+            assert group_statistics('2026-10-14','2026-10-14')[0]['visits']==count
+            with app.test_request_context():
+                book=load_workbook(build_workbook('2026-10-14','2026-10-14'))
+            assert len(list(book.worksheets[1].rows))==count+1
+    assert post(authorized,clock,'correct',1,status='absent',reason='Устаревшее изменение').status_code==409
+    with app.app_context():
+        assert db.session.scalar(select(func.count(Attendance.id)))==1
+        row=db.session.scalar(select(Attendance))
+        assert row.arrival_at==clock[0].astimezone(timezone.utc)
+        event=db.session.scalar(select(Audit).where(Audit.action=='attendance_corrected').order_by(Audit.id.desc()))
+        assert event.old_value['status']=='absent' and event.new_value['status']=='present'
+        assert event.admin_id==1 and event.created_at and event.details['reason']=='Исправление отметки'
+
+
+def test_historical_times_preserved_and_past_correction(authorized,app,clock):
+    add_child(authorized,photos=[])
+    post(authorized,clock,'present')
+    stamp=clock[0].astimezone(timezone.utc)
+    with app.app_context():
+        row=db.session.scalar(select(Attendance));row.check_in_at=stamp;row.check_out_at=stamp+timedelta(hours=1);db.session.commit()
     clock[0]+=timedelta(days=1)
-    past='2026-10-14'
-    data=dict(csrf_token=csrf(authorized),date=past,action='check_out',version=1)
-    assert authorized.post('/api/attendance/1',data=data).status_code==409
-    data.update(action='correct',check_in=past+'T08:30',check_out=past+'T17:00',reason='Исправление времени')
-    response=authorized.post('/api/attendance/1',data=data)
-    assert response.status_code==200 and response.json['row']['duration_seconds']==30600
-    assert authorized.post('/api/attendance/1',data=data).status_code==409
-    data['version']=2
-    for change in [dict(reason=''),dict(check_out=past+'T07:00'),dict(check_in='2026-10-13T08:00'),dict(check_in=past+'T08:00+05:00'),dict(date='2026-10-16')]:
-        assert authorized.post('/api/attendance/1',data={**data,**change}).status_code==422
+    data=dict(csrf_token=csrf(authorized),date='2026-10-14',action='correct',version=1,status='absent',reason='Исправление')
+    assert authorized.post('/api/attendance/1',data=data).status_code==200
+    data.update(version=2,status='present')
+    assert authorized.post('/api/attendance/1',data=data).status_code==200
     with app.app_context():
         row=db.session.scalar(select(Attendance))
-        assert row.amount==Decimal('25000') and row.version==2
-        event=db.session.scalar(select(Audit).where(Audit.action=='attendance_corrected'))
-        assert event.details['reason']=='Исправление времени'
-    assert 'Исправление времени' in authorized.get('/audit?period=custom&start=2026-01-01&end=2026-12-31').text
+        assert row.check_in_at==stamp and row.check_out_at==stamp+timedelta(hours=1)
+    data.update(date='2026-10-16',version=0)
+    assert authorized.post('/api/attendance/1',data=data).status_code==422
 
 
 def test_tariff_snapshot_next_day_and_inactive(authorized,app,clock):
     add_child(authorized,photos=[])
-    assert post(authorized,clock,'check_in').status_code==200
+    assert post(authorized,clock,'present').status_code==200
     with app.app_context():
         db.session.get(Child,1).attendance_price=Decimal('30000.50');db.session.commit()
     clock[0]+=timedelta(days=1)
-    assert post(authorized,clock,'check_in').status_code==200
+    assert post(authorized,clock,'present').status_code==200
     with app.app_context():
         assert list(db.session.scalars(select(Attendance.amount).order_by(Attendance.id)))==[Decimal('25000'),Decimal('30000.50')]
         db.session.get(Child,1).status='inactive';db.session.commit()
-    # An inactive child already on site may still leave.
-    assert post(authorized,clock,'check_out',1).status_code==200
+    assert post(authorized,clock,'check_out',1).status_code==422
     clock[0]+=timedelta(days=1)
-    assert post(authorized,clock,'check_in').status_code==409
+    assert post(authorized,clock,'present').status_code==409
 
 
 def test_simultaneous_clicks_create_one_record_and_one_audit(authorized,app,clock):
     add_child(authorized,photos=[])
     def attempt(_):
         with app.app_context():
-            try:return transition(1,clock[0].date(),'check_in',{'version':0})['row']['status']
+            try:return transition(1,clock[0].date(),'present',{'version':0})['row']['status']
             except AttendanceError:
                 db.session.rollback();return 'conflict'
     with ThreadPoolExecutor(max_workers=4) as pool: results=list(pool.map(attempt,range(8)))
     assert results.count('present')==1 and results.count('conflict')==7
     with app.app_context():
         assert db.session.scalar(select(func.count(Attendance.id)))==1
-        assert db.session.scalar(select(func.count(Audit.id)).where(Audit.action=='attendance_check_in'))==1
+        assert db.session.scalar(select(func.count(Audit.id)).where(Audit.action=='attendance_present'))==1
         db.session.add(Attendance(child_id=1,attendance_date=clock[0].date(),amount=0))
         with pytest.raises(IntegrityError):db.session.commit()
         db.session.rollback()
@@ -118,17 +122,17 @@ def test_audit_and_attendance_rollback_together(authorized,app,clock,monkeypatch
     add_child(authorized,photos=[])
     def fail(*args,**kwargs):raise RuntimeError('test failure')
     monkeypatch.setattr('services.attendance.record',fail)
-    assert post(authorized,clock,'check_in').status_code==500
+    assert post(authorized,clock,'present').status_code==500
     with app.app_context():assert db.session.scalar(select(func.count(Attendance.id)))==0
 
 
 def test_journal_search_groups_localization_and_security(authorized,app,clock):
     add_child(authorized,photos=[])
-    assert authorized.get('/api/attendance?q=Алиев&date=2026-10-14').json['rows'][0]['status']=='not_arrived'
+    assert authorized.get('/api/attendance?q=Алиев&date=2026-10-14').json['rows'][0]['status']=='unmarked'
     assert authorized.get('/api/attendance?q=%25').json['rows']==[]
     assert authorized.get('/api/attendance?group_id=999').status_code==404
     assert authorized.get('/journal?date=bad').status_code==400
-    assert authorized.post('/api/attendance/1',data={'action':'check_in'}).status_code==400
+    assert authorized.post('/api/attendance/1',data={'action':'present'}).status_code==400
     client=app.test_client()
     assert client.get('/api/attendance').status_code==401
     assert client.get('/journal').status_code==302
@@ -136,7 +140,7 @@ def test_journal_search_groups_localization_and_security(authorized,app,clock):
     for code,catalog in CATALOGS.items():
         authorized.post('/language/'+code,data={'csrf_token':csrf(authorized)})
         response=authorized.get('/journal?date=2026-10-14')
-        assert response.status_code==200 and catalog['journal'] in response.text and catalog['not_arrived'] in response.text
+        assert response.status_code==200 and catalog['journal'] in response.text and catalog['unmarked'] in response.text
     for path in ['/scanner','/unknown','/api/scan','/api/live/start','/api/live/frame']:
         assert authorized.get(path).status_code==404
 

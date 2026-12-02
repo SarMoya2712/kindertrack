@@ -28,11 +28,13 @@ class Child(db.Model):
     __tablename__ = 'children'
     __table_args__ = (
         CheckConstraint("status IN ('active', 'inactive')", name='valid_status'),
+        CheckConstraint("gender IS NULL OR gender IN ('male', 'female')", name='valid_gender'),
         CheckConstraint('attendance_price >= 0 AND attendance_price <= 100000000', name='valid_price'),
     )
     id = db.Column(db.Integer, primary_key=True)
     first_name = db.Column(db.String(80), nullable=False)
     last_name = db.Column(db.String(80), nullable=False)
+    gender = db.Column(db.String(6), nullable=True)
     middle_name = db.Column(db.String(80))
     group_id = db.Column(db.Integer, db.ForeignKey('groups.id', ondelete='RESTRICT'), nullable=False, index=True)
     group = db.relationship('Group')
@@ -95,6 +97,7 @@ class Attendance(db.Model):
     __table_args__ = (
         UniqueConstraint('child_id', 'attendance_date', name='uq_attendance_child_date'),
         CheckConstraint('amount >= 0', name='nonnegative_amount'),
+        CheckConstraint("status IN ('present', 'absent')", name='attendance_status'),
         CheckConstraint('check_out_at IS NULL OR (check_in_at IS NOT NULL AND check_out_at >= check_in_at)', name='attendance_time_order'),
     )
     id = db.Column(db.Integer, primary_key=True)
@@ -105,6 +108,8 @@ class Attendance(db.Model):
     check_in_at = db.Column(db.DateTime(timezone=True), nullable=True)
     check_out_at = db.Column(db.DateTime(timezone=True), nullable=True)
     version = db.Column(db.Integer, nullable=False, default=1, server_default='1')
+    status = db.Column(db.String(8), nullable=False, default='present', server_default='present')
+    arrival_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
 
 class Scan(db.Model):

@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-heading"><div><a class="back-link" href="{{url_for('groups.index')}}">← {{t('groups')}}</a><h1>{{group.name}}</h1><p>{{group.description or ''}}</p><span class="badge {{'active' if group.is_active else 'inactive'}}">{{t('active' if group.is_active else 'inactive')}}</span></div><a class="button secondary" href="{{url_for('groups.edit',group_id=group.id)}}">{{t('edit_group')}}</a></div>
 <section class="stats-grid dashboard-metrics">
-{{metric('total_children',summary.total,'people','children')}}
+{{metric('total_children',summary.total,'people','children',genders=summary.gender_counts)}}
 {{metric('active_children',summary.active,'people','children')}}
 {{metric('attended_today',summary.present,'people','calendar')}}
 {{metric('absent_today',summary.absent,'people','calendar')}}

@@ -4,13 +4,16 @@
  const dialog=document.getElementById('attendance-correction'),form=document.getElementById('correction-form');
  let editing=null,editVersion=null,inFlight=false,polling=false;
  const readOnly=journal.dataset.date!==journal.dataset.today;
- const duration=value=>value==null?'—':`${Math.floor(value/3600)}:${String(Math.floor(value%3600/60)).padStart(2,'0')}`;
  function render(row){
   const el=journal.querySelector(`[data-child-id="${row.child_id}"]`);if(!el)return;
-  if(JSON.parse(el.dataset.record).version>row.version)return;el.dataset.record=JSON.stringify(row);for(const key of ['check_in','check_out','duration_seconds'])el.querySelector(`[data-field="${key}"]`).dataset.label=tr(key==='duration_seconds'?'duration':key);
-  for(const key of ['status','check_in','check_out','duration_seconds'])el.querySelector(`[data-field="${key}"]`).textContent=key==='status'?tr(row[key]):key==='duration_seconds'?duration(row[key]):row[key]||'—';
-  const button=el.querySelector('[data-transition]');button.textContent=tr(row.status==='checked_out'?'checked_out':row.status==='present'?'check_out':'check_in');
-  button.disabled=readOnly||row.status==='checked_out'||(row.status==='not_arrived'&&!row.active)||inFlight;
+  if(JSON.parse(el.dataset.record).version>row.version)return;
+  el.dataset.record=JSON.stringify(row);
+  for(const key of ['status','check_in']){
+   const field=el.querySelector(`[data-field="${key}"]`);
+   field.dataset.label=tr(key);field.textContent=key==='status'?tr(row.status):row[key]||'—';
+  }
+  el.querySelectorAll('[data-mark]').forEach(button=>button.disabled=readOnly||row.status!=='unmarked'||!row.active||inFlight);
+  el.querySelector('[data-correct]').disabled=journal.dataset.date>journal.dataset.today||row.status==='unmarked'||inFlight;
  }
  function counts(values){for(const [key,value] of Object.entries(values)){const el=document.querySelector(`[data-metric="${key}"] strong`);if(el){el.textContent=value;el.dataset.value=value;}}}
  async function refresh(){
@@ -28,11 +31,11 @@
  }
  journal.addEventListener('click',async event=>{
   const el=event.target.closest('.journal-row');if(!el||inFlight)return;const data=JSON.parse(el.dataset.record);
-  if(event.target.closest('[data-transition]'))await save(el,data.status==='present'?'check_out':'check_in');
-  if(event.target.closest('[data-correct]')){editing=el;editVersion=data.version;form.reset();form.elements.check_in.value=data.check_in_local;form.elements.check_out.value=data.check_out_local;document.getElementById('correction-error').textContent='';dialog.showModal();}
+  const mark=event.target.closest('[data-mark]');if(mark)await save(el,mark.dataset.mark);
+  if(event.target.closest('[data-correct]')){editing=el;editVersion=data.version;form.reset();form.elements.status.value=data.status;document.getElementById('correction-error').textContent='';dialog.showModal();}
  });
  form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button:not([type="button"])');button.disabled=true;
-  try{if(await save(editing,'correct',{version:editVersion,check_in:form.elements.check_in.value,check_out:form.elements.check_out.value,reason:form.elements.reason.value}))dialog.close();}finally{button.disabled=false;}});
+  try{if(await save(editing,'correct',{version:editVersion,status:form.elements.status.value,reason:form.elements.reason.value}))dialog.close();}finally{button.disabled=false;}});
  document.getElementById('cancel-correction').onclick=()=>dialog.close();
  journal.querySelectorAll('.journal-row').forEach(el=>render(JSON.parse(el.dataset.record)));
  setInterval(refresh,15000);document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});

@@ -25,9 +25,13 @@ def index():
     period, start, end = filters()
     q = request.args.get('q', '').strip()[:100]
     status = request.args.get('status', 'all')
+    gender = request.args.get('gender', 'all')
+    if gender not in ('all', 'male', 'female', 'unspecified'): gender = 'all'
     page = min(1000000, max(1, request.args.get('page', 1, type=int)))
     group_id = request.args.get('group_id', type=int)
     conditions = []
+    if gender == 'unspecified': conditions.append(Child.gender.is_(None))
+    elif gender != 'all': conditions.append(Child.gender == gender)
     if group_id is not None: conditions.append(Child.group_id == group_id)
     if q:
         # Treat user-entered % and _ as text, not wildcard operators.
@@ -38,7 +42,7 @@ def index():
     if status in ('active', 'inactive'): conditions.append(Child.status == status)
     start_date, end_date = date.fromisoformat(start), date.fromisoformat(end)
     totals = select(Attendance.child_id, func.count(Attendance.id).label('visits'), func.sum(Attendance.amount).label('accrued'))\
-        .where(Attendance.attendance_date.between(start_date, end_date)).group_by(Attendance.child_id).subquery()
+        .where(Attendance.status == 'present', Attendance.attendance_date.between(start_date, end_date)).group_by(Attendance.child_id).subquery()
     photo_id = select(Photo.id).where(Photo.child_id == Child.id).order_by(Photo.id).limit(1).correlate(Child).scalar_subquery()
     count = db.session.scalar(select(func.count(Child.id)).where(*conditions))
     results = db.session.execute(select(Child, photo_id, func.coalesce(totals.c.visits, 0),
@@ -48,7 +52,7 @@ def index():
     for child, photo, visits, accrued in results:
         child.photo_id, child.visits, child.accrued = photo, visits, accrued
         rows.append(child)
-    return render_template('children.html', title='children', rows=rows, q=q, status=status, page=page,
+    return render_template('children.html', title='children', rows=rows, q=q, status=status, gender=gender, page=page,
         count=count, period=period, start=start, end=end, periods=PERIODS, group_id=group_id,
         groups=db.session.scalars(select(Group).order_by(Group.name)).all())
 
@@ -73,9 +77,13 @@ def edit(child_id=None):
         try:
             guardians = form_rows(request.form)
             values = {name: request.form.get(name, '').strip() for name in NAME_FIELDS}
+            gender = request.form.get('gender', child.gender if child else '')
+            if gender not in ('male', 'female') and not (editing and child.gender is None and gender in ('', None)):
+                raise ValueError()
             required = ('first_name', 'last_name')
             if (any(not values[name] for name in required) or any(len(value)>80 for value in values.values())
                 or any(any(unicodedata.category(char).startswith('C') for char in value) for value in values.values())): raise ValueError()
+            values['gender'] = gender or None
             validate(guardians)
             values['group_id'] = int(request.form.get('group_id', ''))
             values['registration_date'] = date.fromisoformat(request.form.get('registration_date', ''))
@@ -170,7 +178,7 @@ def detail(child_id):
     child = child_or_404(child_id)
     period, start, end = filters()
     page = min(1000000, max(1, request.args.get('page', 1, type=int)))
-    conditions = (Attendance.child_id==child_id,
+    conditions = (Attendance.status == 'present', Attendance.child_id==child_id,
                   Attendance.attendance_date.between(date.fromisoformat(start), date.fromisoformat(end)))
     photos = db.session.scalars(select(Photo).where(Photo.child_id==child_id).order_by(Photo.id)).all()
     history = db.session.scalars(select(Attendance).where(*conditions).order_by(Attendance.attendance_date.desc())

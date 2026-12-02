@@ -72,7 +72,7 @@ def authorized(client):
 
 
 def child_form(price='25000'):
-    return {'group_id':'1', 'guardian_index':['0'], 'guardian_0_relation_type':'father', 'guardian_0_is_primary':'on', 'first_name':'Азиз','last_name':'Алиев','middle_name':'Рустамович',
+    return {'gender':'male', 'group_id':'1', 'guardian_index':['0'], 'guardian_0_relation_type':'father', 'guardian_0_is_primary':'on', 'first_name':'Азиз','last_name':'Алиев','middle_name':'Рустамович',
         'guardian_0_first_name':'Рустам','guardian_0_last_name':'Алиев','guardian_0_middle_name':'Каримович',
         'guardian_0_phone':'+998901234567','registration_date':'2026-01-01','attendance_price':price,'status':'active'}
 

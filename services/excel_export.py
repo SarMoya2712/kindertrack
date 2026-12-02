@@ -87,12 +87,12 @@ def build_workbook(start, end, group=None):
         ['№',t('date'),t('time'),t('export_child_id'),t('full_name'),t('group'),t('historical_tariff'),t('export_accrued')],
         [8,14,12,14,name_width,group_width,24,24],{1:'dd.mm.yyyy',2:'hh:mm:ss',6:MONEY,7:MONEY})
     query = select(Attendance,Child,Group.name).join(Child,Attendance.child_id==Child.id).join(Group,Child.group_id==Group.id)\
-        .where(Attendance.attendance_date.between(start_date,end_date)).order_by(Attendance.attendance_date,Attendance.created_at,Attendance.id)
+        .where(Attendance.status == 'present', Attendance.attendance_date.between(start_date,end_date)).order_by(Attendance.attendance_date,Attendance.created_at,Attendance.id)
     if group_id is not None: query=query.where(Child.group_id==group_id)
     zone=ZoneInfo(current_app.config['TIMEZONE'])
     # Streaming avoids creating hundreds of thousands of in-memory worksheet cells.
     for index,(attendance,child,group_name) in enumerate(db.session.execute(query.execution_options(yield_per=1000)),1):
-        local_time=(attendance.check_in_at or attendance.created_at).astimezone(zone).time().replace(tzinfo=None)
+        local_time=(attendance.arrival_at or attendance.check_in_at or attendance.created_at).astimezone(zone).time().replace(tzinfo=None)
         append([index,attendance.attendance_date,local_time,child.id,child.full_name,group_name,attendance.amount,attendance.amount])
     finish()
     _, append, finish = table(workbook,'export_children',

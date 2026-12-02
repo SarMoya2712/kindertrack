@@ -2,7 +2,7 @@
 {% from 'components.html' import icon,filters,metric,trend_chart with context %}
 {% block content %}
 <div class="page-heading"><div><div class="eyebrow">{{now.strftime('%d.%m.%Y')}} · KINDERTRACK</div><h1>{{t('welcome')}}</h1><p>{{t('overview')}}</p></div><a class="button" href="/journal">{{icon('calendar',18)}}{{t('journal')}}</a></div>
-<section class="stats-grid journal-metrics" id="daily-counts">{% for key,value in daily_counts.items() %}{{metric(key,value,'children','calendar')}}{% endfor %}</section>
+<section class="stats-grid journal-metrics" id="daily-counts">{% for key,value in daily_counts.items() %}{{metric(key,value,'children','calendar',genders=gender_counts if key=='total_children' else none)}}{% endfor %}</section>
 {{filters(period,start,end,periods)}}
 <div class="dashboard-grid reports-grid">{{trend_chart(stats,'count')}}{{trend_chart(stats,'amount')}}</div>
 {% endblock %}

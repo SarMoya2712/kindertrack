@@ -62,6 +62,7 @@ def test_manual_migration_preserves_times_photos_amounts_and_blocks_loss(app):
         row=db.session.scalar(select(Attendance))
         assert row.amount==Decimal('12345.67') and row.created_at==stamp
         assert row.check_in_at==stamp and row.check_out_at is None and row.version==1
+        assert row.status=='present' and row.arrival_at==stamp
         assert db.session.scalar(select(Photo.filename))=='legacy.jpg'
         row.check_out_at=stamp.replace(hour=12);row.version=2;db.session.commit()
         with pytest.raises(SystemExit):

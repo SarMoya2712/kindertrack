@@ -28,6 +28,7 @@
 <form class="period-filter" method="get">
 {% if q is defined %}<input type="hidden" name="q" value="{{q}}"><input type="hidden" name="status" value="{{status}}">{% endif %}
 {% if stat_groups is defined %}<select name="group_id" aria-label="{{t('group')}}"><option value="">{{t('all_groups')}}</option>{% for group in stat_groups %}<option value="{{group.id}}" {% if group_id==group.id %}selected{% endif %}>{{group.name}}{% if not group.is_active %} ({{t('inactive')}}){% endif %}</option>{% endfor %}</select>{% elif group_id is defined and group_id is not none %}<input type="hidden" name="group_id" value="{{group_id}}">{% endif %}
+{% if gender is defined %}<input type="hidden" name="gender" value="{{gender}}">{% endif %}
 <div class="period-select">{{icon('calendar',17)}}<select name="period" aria-label="{{t('period_label')}}" id="period-select">{% for p in periods %}<option value="{{p}}" {% if p==period %}selected{% endif %}>{{t(p)}}</option>{% endfor %}</select></div>
 {% if audit_actions is defined %}<select name="action" aria-label="{{t('action')}}"><option value="all">{{t('all_actions')}}</option>{% for key in audit_actions %}<option value="{{key}}" {% if action==key %}selected{% endif %}>{{t(key)}}</option>{% endfor %}</select>{% endif %}
 <div class="custom-dates" id="custom-dates" {% if period!='custom' %}hidden{% endif %}><label>{{t('from')}} <input type="date" name="start" value="{{start}}"></label><label>{{t('to')}} <input type="date" name="end" value="{{end}}"></label></div>
@@ -37,9 +38,9 @@
 {% macro empty(title,detail='',action=False) %}<div class="empty"><div class="empty-icon">{{icon('children',30)}}</div><h3>{{t(title)}}</h3>{% if detail %}<p>{{t(detail)}}</p>{% endif %}{% if action %}<a class="button" href="{{url_for('children.edit')}}">{{icon('plus',17)}}{{t('add_child')}}</a>{% endif %}</div>{% endmacro %}
 {% macro pagination(page,more) %}<div class="pagination">{% if page>1 %}<a class="button secondary small" href="{{url_for(request.endpoint, **dict(request.view_args or {}, **dict(request.args.to_dict(),page=page-1)))}}">{{t('previous')}}</a>{% endif %}<span>{{t('page')}} {{page}}</span>{% if more %}<a class="button secondary small" href="{{url_for(request.endpoint, **dict(request.view_args or {}, **dict(request.args.to_dict(),page=page+1)))}}">{{t('next')}}</a>{% endif %}</div>{% endmacro %}
 
-{% macro metric(key,value,unit,ico,warm=False) %}
+{% macro metric(key,value,unit,ico,warm=False,genders=None) %}
 <article class="stat-card {% if warm %}warm{% endif %}" data-metric="{{key}}"><div class="stat-top"><span>{{t(key)}}</span><span class="stat-icon">{{icon(ico,18)}}</span></div><strong data-value="{{value}}">{{value}}</strong><div class="stat-bottom">{{t(unit)}}
-</div></article>
+</div>{% if genders is not none %}{{gender_distribution(genders)}}{% endif %}</article>
 {% endmacro %}
 
 {% macro trend_chart(stats,kind) %}
@@ -47,4 +48,12 @@
 <canvas class="chart" id="{{'attendance' if kind=='count' else 'revenue'}}-chart" data-chart='{{stats.chart|tojson}}' data-kind="{{kind}}" role="img" aria-label="{{t('attendance_chart' if kind=='count' else 'revenue_chart')}}"></canvas>
 <div class="chart-summary"><span>{{t('total')}}</span><strong>{{stats.selected.count if kind=='count' else stats.selected.amount|money}} {{t('visits' if kind=='count' else 'sum')}}</strong></div>
 {% if not stats.selected.count %}<p class="chart-empty-note">{{t('no_period_attendance')}}</p>{% endif %}</section>
+{% endmacro %}
+
+{% macro gender_distribution(counts) %}
+{% set total=counts.male+counts.female+counts.unspecified %}
+<div class="gender-distribution" data-gender-distribution>
+  <div class="gender-counts">{% for key in ['male','female','unspecified'] %}<span>{{t('gender_count_' ~ key)}}: <b data-gender-count="{{key}}">{{counts[key]}}</b></span>{% endfor %}</div>
+  <svg class="gender-bar" viewBox="0 0 100 7" preserveAspectRatio="none" aria-hidden="true">{% set position=namespace(x=0) %}{% for key in ['male','female','unspecified'] %}{% set width=counts[key]*100/total if total else 0 %}<rect class="gender-{{key}}" data-gender-segment="{{key}}" x="{{position.x}}" y="0" width="{{width}}" height="7"/>{% set position.x=position.x+width %}{% endfor %}</svg>
+</div>
 {% endmacro %}

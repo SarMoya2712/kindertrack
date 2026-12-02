@@ -6,6 +6,7 @@ from routes.auth import login_required
 from services.statistics import date_range, statistics, period_bounds, PERIODS, AUDIT_PERIODS
 from services.localization import t
 from services.audit import ACTIONS, now
+from services.demographics import gender_counts
 from services.attendance import daily_counts
 from services.photo_storage import photo_path, PhotoError
 
@@ -30,7 +31,7 @@ def dashboard():
         title='statistics' if is_statistics else 'dashboard', stats=statistics(start, end, group.id if group else None),
         **(dict(stat_groups=db.session.scalars(select(Group).order_by(Group.name, Group.id)).all(),
                 group_id=group.id if group else None) if is_statistics else dict()),
-        daily_counts=daily_counts(now().date()),
+        daily_counts=daily_counts(now().date()), gender_counts=gender_counts(),
         period=period, start=start, end=end, periods=PERIODS)
 
 

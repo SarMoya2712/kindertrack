@@ -34,7 +34,7 @@ def totals(*conditions):
     return db.session.execute(select(func.count(Attendance.id).label('count'),
         func.count(func.distinct(Attendance.child_id)).label('unique'),
         func.coalesce(func.sum(Attendance.amount), Decimal('0.00')).label('amount'))
-        .where(*conditions)).mappings().one()
+        .where(Attendance.status == 'present', *conditions)).mappings().one()
 
 
 def statistics(start, end, group_id=None):
@@ -45,7 +45,7 @@ def statistics(start, end, group_id=None):
     daily = totals(*scope, Attendance.attendance_date == moment.date())
     selected = totals(*scope, Attendance.attendance_date.between(start, end))
     rows = db.session.execute(select(Attendance.attendance_date, func.count(Attendance.id),
-        func.sum(Attendance.amount)).where(*scope, Attendance.attendance_date.between(start, end))
+        func.sum(Attendance.amount)).where(Attendance.status == 'present', *scope, Attendance.attendance_date.between(start, end))
         .group_by(Attendance.attendance_date)).all()
     indexed = {row[0]: {'day': row[0].isoformat(), 'count': row[1], 'amount': str(row[2])} for row in rows}
     dates = [start+timedelta(days=i) for i in range((end-start).days+1)]
